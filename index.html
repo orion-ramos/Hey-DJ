@@ -35,7 +35,7 @@ button:disabled{opacity:.4}
 <p id="msg" role="status">Player wird geladen.</p>
 </main>
 <script>
-let player, ctx;
+let player, ctx, resume = false;
 const $ = id => document.getElementById(id);
 const say = t => $('msg').textContent = t;
 const videoId = url => (url.match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/)([\w-]{11})/) || [])[1];
@@ -83,8 +83,14 @@ async function search(q){
 }
 
 // Wechsel mit Scratch, falls schon Musik läuft
+function keep(msg){
+  if (resume) player.playVideo();
+  resume = false; say(msg);
+}
+
 function change(load){
-  const running = player.getPlayerState() === 1;
+  const running = resume || player.getPlayerState() === 1;
+  resume = false;
   if (running) { player.pauseVideo(); scratch(); }
   setTimeout(load, running ? 1300 : 0);
 }
@@ -94,20 +100,20 @@ async function wish(text){
   if (link) return change(() => player.loadPlaylist({list: link[1], listType: 'playlist'}));
   const single = videoId(text);
   if (single) return change(() => player.loadVideoById(single));
-  const q = text.replace(/hey,? ?(dj|d\.j\.)|\bbitte\b|\bspiele?\b( mir)?|\bstell\b( mir)?| (ab|ein)[.!]?$/gi, ' ').trim();
-  if (!q) return say('Sag mir einen Song.');
-  if (!$('k').value.trim()) return say('Für die Suche fehlt der API-Schlüssel.');
+  const q = text.replace(/hey,? ?(dj|d\.j\.)|\bwechs[a-z]* (zu|auf)\b|\bbitte\b|\bspiele?\b( mir)?|\bstell\b( mir)?| (ab|ein)[.!]?$/gi, ' ').trim();
+  if (!q) return keep('Sag mir einen Song.');
+  if (!$('k').value.trim()) return keep('Für die Suche fehlt der API-Schlüssel.');
   say('Ich suche: ' + q);
   try {
     const hits = await search(q);
-    if (!hits.length) return say('Nichts gefunden. Versuch es anders.');
+    if (!hits.length) return keep('Nichts gefunden. Versuch es anders.');
     const first = hits[0];
     // Danach mehr vom selben Interpreten
     const artist = first.snippet.channelTitle.replace(/ - Topic$|VEVO$|Official/gi, '').trim();
     const more = await search(artist).catch(() => []);
     const ids = [...new Set([first, ...more].map(h => h.id.videoId))];
     change(() => { player.loadPlaylist(ids); say('Läuft. Startet nichts, tippe auf Play im Video.'); });
-  } catch(e) { say(e.message); }
+  } catch(e) { keep(e.message); }
 }
 
 const unlock = () => { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); };
@@ -121,7 +127,7 @@ $('scratch').onclick = () => {
   let heard = false;
   rec.lang = 'de-CH';
   if (was) player.pauseVideo();
-  rec.onresult = e => { heard = true; const t = e.results[0][0].transcript; $('a').value = t; if (was) player.playVideo(); wish(t); };
+  rec.onresult = e => { heard = true; const t = e.results[0][0].transcript; $('a').value = t; resume = was; wish(t); };
   rec.onend = () => { if (!heard) { if (was) player.playVideo(); say('Nichts gehört. Tippe nochmals auf Hey DJ.'); } };
   rec.start(); say('Ich höre zu.');
 };
