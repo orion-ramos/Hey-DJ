@@ -26,6 +26,8 @@ button:disabled{opacity:.4}
 <h1>KI-DJ</h1>
 <div class="screen"><div id="player"></div></div>
 <button id="scratch" disabled>🎤 Hey DJ</button>
+<label for="lang">Sprache beim Reden</label>
+<select id="lang" style="width:100%;font:inherit;padding:12px"><option value="de-CH">Deutsch</option><option value="es-ES">Español</option><option value="en-US">English</option></select>
 <label for="a">Oder Wunsch bzw. Playlist-Link eintippen</label>
 <input id="a" placeholder="Thriller von Michael Jackson">
 <button id="play" disabled>Abspielen</button>
@@ -73,6 +75,8 @@ function scratch(){
 }
 
 try { $('k').value = localStorage.getItem('key') || ''; } catch(e){}
+try { $('lang').value = localStorage.getItem('lang') || 'de-CH'; } catch(e){}
+$('lang').onchange = () => { try { localStorage.setItem('lang', $('lang').value); } catch(e){} };
 $('k').onchange = () => { try { localStorage.setItem('key', $('k').value.trim()); } catch(e){} };
 
 async function search(q){
@@ -100,7 +104,8 @@ async function wish(text){
   if (link) return change(() => player.loadPlaylist({list: link[1], listType: 'playlist'}));
   const single = videoId(text);
   if (single) return change(() => player.loadVideoById(single));
-  const q = text.replace(/hey,? ?(dj|d\.j\.)|\bwechs[a-z]* (zu|auf)\b|\bbitte\b|\bspiele?\b( mir)?|\bstell\b( mir)?| (ab|ein)[.!]?$/gi, ' ').trim();
+  let q = text.replace(/hey,? ?(dj|d\.j\.)|\bwechs[a-z]* (zu|auf)\b|\bbitte\b|\bspiele?\b( mir)?|\bstell\b( mir)?| (ab|ein)[.!]?$/gi, ' ').trim();
+  q = q.replace(/\b(por favor|ponme|pon|toca|reproduce|cambia a|play|please|switch to)(?![a-záéíóúñ])/gi, ' ').trim();
   if (!q) return keep('Sag mir einen Song.');
   if (!$('k').value.trim()) return keep('Für die Suche fehlt der API-Schlüssel.');
   say('Ich suche: ' + q);
@@ -125,7 +130,7 @@ $('scratch').onclick = () => {
   if (!SR) return say('Spracherkennung geht hier nicht. Tippe deinen Wunsch ein.');
   const rec = new SR(), was = player.getPlayerState() === 1;
   let heard = false;
-  rec.lang = 'de-CH';
+  rec.lang = $('lang').value;
   if (was) player.pauseVideo();
   rec.onresult = e => { heard = true; const t = e.results[0][0].transcript; $('a').value = t; resume = was; wish(t); };
   rec.onend = () => { if (!heard) { if (was) player.playVideo(); say('Nichts gehört. Tippe nochmals auf Hey DJ.'); } };
