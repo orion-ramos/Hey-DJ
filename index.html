@@ -25,12 +25,13 @@ button:disabled{opacity:.4}
 <main>
 <h1>KI-DJ</h1>
 <div class="screen"><div id="player"></div></div>
-<label for="a">Erster Song (YouTube-Link)</label>
-<input id="a" type="url" placeholder="z. B. ein Salsa-Song">
+<button id="scratch" disabled>🎤 Hey DJ</button>
+<label for="a">Oder Wunsch bzw. Playlist-Link eintippen</label>
+<input id="a" placeholder="Thriller von Michael Jackson">
 <button id="play" disabled>Abspielen</button>
-<label for="b">Nächster Song (YouTube-Link)</label>
-<input id="b" type="url" placeholder="z. B. ein Hip-Hop-Song">
-<button id="scratch" disabled>Scratch und wechseln</button>
+<button id="next">Nächster Song</button>
+<label for="k">YouTube-API-Schlüssel (bleibt auf diesem Gerät)</label>
+<input id="k" type="password">
 <p id="msg" role="status">Player wird geladen.</p>
 </main>
 <script>
@@ -43,7 +44,7 @@ function onYouTubeIframeAPIReady(){
   player = new YT.Player('player', {
     playerVars: {playsinline: 1},
     events: {
-      onReady: () => { $('play').disabled = $('scratch').disabled = false; say('Füge zwei Links ein.'); },
+      onReady: () => { $('play').disabled = $('scratch').disabled = false; say('Bereit. Was soll ich spielen?'); },
       onError: () => say('Dieses Video lässt sich hier nicht abspielen. Nimm einen anderen Link.')
     }
   });
@@ -71,16 +72,58 @@ function scratch(){
   src.start();
 }
 
-$('play').onclick = () => {
-  const id = videoId($('a').value);
-  if (!id) return say('Der erste Link ist kein YouTube-Link.');
-  player.loadVideoById(id); say('Erster Song gewählt.');
-};
+try { $('k').value = localStorage.getItem('key') || ''; } catch(e){}
+$('k').onchange = () => { try { localStorage.setItem('key', $('k').value.trim()); } catch(e){} };
+
+async function search(q){
+  const p = new URLSearchParams({part:'snippet', type:'video', videoEmbeddable:'true', videoCategoryId:'10', maxResults:25, q, key:$('k').value.trim()});
+  const r = await fetch('https://www.googleapis.com/youtube/v3/search?' + p);
+  if (!r.ok) throw new Error('Suche fehlgeschlagen. Prüfe den API-Schlüssel oder das Tageslimit.');
+  return (await r.json()).items;
+}
+
+// Wechsel mit Scratch, falls schon Musik läuft
+function change(load){
+  const running = player.getPlayerState() === 1;
+  if (running) { player.pauseVideo(); scratch(); }
+  setTimeout(load, running ? 1300 : 0);
+}
+
+async function wish(text){
+  const link = text.match(/[?&]list=([\w-]+)/);
+  if (link) return change(() => player.loadPlaylist({list: link[1], listType: 'playlist'}));
+  const single = videoId(text);
+  if (single) return change(() => player.loadVideoById(single));
+  const q = text.replace(/hey,? ?(dj|d\.j\.)|\bbitte\b|\bspiele?\b( mir)?|\bstell\b( mir)?| (ab|ein)[.!]?$/gi, ' ').trim();
+  if (!q) return say('Sag mir einen Song.');
+  if (!$('k').value.trim()) return say('Für die Suche fehlt der API-Schlüssel.');
+  say('Ich suche: ' + q);
+  try {
+    const hits = await search(q);
+    if (!hits.length) return say('Nichts gefunden. Versuch es anders.');
+    const first = hits[0];
+    // Danach mehr vom selben Interpreten
+    const artist = first.snippet.channelTitle.replace(/ - Topic$|VEVO$|Official/gi, '').trim();
+    const more = await search(artist).catch(() => []);
+    const ids = [...new Set([first, ...more].map(h => h.id.videoId))];
+    change(() => { player.loadPlaylist(ids); say('Läuft. Startet nichts, tippe auf Play im Video.'); });
+  } catch(e) { say(e.message); }
+}
+
+const unlock = () => { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); };
+$('play').onclick = () => { unlock(); wish($('a').value); };
+$('next').onclick = () => player && player.nextVideo();
 $('scratch').onclick = () => {
-  const id = videoId($('b').value);
-  if (!id) return say('Der zweite Link ist kein YouTube-Link.');
-  player.pauseVideo(); scratch(); say('Wechsel läuft.');
-  setTimeout(() => { player.loadVideoById(id); say('Falls der Song nicht startet, tippe auf Play im Video.'); }, 1300);
+  unlock();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return say('Spracherkennung geht hier nicht. Tippe deinen Wunsch ein.');
+  const rec = new SR(), was = player.getPlayerState() === 1;
+  let heard = false;
+  rec.lang = 'de-CH';
+  if (was) player.pauseVideo();
+  rec.onresult = e => { heard = true; const t = e.results[0][0].transcript; $('a').value = t; if (was) player.playVideo(); wish(t); };
+  rec.onend = () => { if (!heard) { if (was) player.playVideo(); say('Nichts gehört. Tippe nochmals auf Hey DJ.'); } };
+  rec.start(); say('Ich höre zu.');
 };
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
